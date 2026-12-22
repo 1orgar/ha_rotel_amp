@@ -115,3 +115,20 @@ async def test_real_playback_resets_countdown(hass: HomeAssistant, fake_rotel) -
     assert not turned_off(fake_rotel)
     await wait_for(lambda: turned_off(fake_rotel), timeout=3)
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_buffering_unavailable_respects_grace(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """buffering -> unavailable (< grace) -> buffering: stays on during grace."""
+    fake_rotel.state.update(power="on", source="coax1")
+    set_alice(hass, "buffering")
+    entry = await _setup(hass, fake_rotel, source_follow=[], auto_off=AUTO_OFF)
+    await wait_for(lambda: hass.states.get(ENTITY).state == "buffering")
+    set_alice(hass, "unavailable")
+    await asyncio.sleep(GRACE - 0.2)
+    assert hass.states.get(ENTITY).attributes["auto_off_at"] is None
+    set_alice(hass, "buffering")
+    await asyncio.sleep(0.3)
+    assert not turned_off(fake_rotel)
+    await hass.config_entries.async_unload(entry.entry_id)

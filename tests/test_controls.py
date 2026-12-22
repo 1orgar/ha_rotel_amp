@@ -47,3 +47,26 @@ async def test_tone_speaker_dimmer_entities(hass: HomeAssistant, fake_rotel) -> 
     await fake_rotel.push("power=standby$")
     await wait_for(lambda: _st(hass, "number.rotel_bass") == "unavailable")
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_custom_entity_services_run_cleanly(
+    hass: HomeAssistant, fake_rotel, caplog
+) -> None:
+    """Custom rotel_amp.* services run as coroutines without HA service errors."""
+    entry = make_entry(fake_rotel.port)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await wait_for(lambda: hass.states.get(ENTITY).state == "on")
+
+    await _set(hass, "rotel_amp", "toggle_speaker_a", {"entity_id": ENTITY})
+    await _set(hass, "rotel_amp", "bass_up", {"entity_id": ENTITY})
+    await _set(hass, "rotel_amp", "set_bass", {"entity_id": ENTITY, "level": -2})
+    await _set(hass, "rotel_amp", "set_balance", {"entity_id": ENTITY, "level": 5})
+    await _set(hass, "rotel_amp", "get_current_status", {"entity_id": ENTITY})
+
+    assert "speaker_a!" in fake_rotel.received
+    assert "bass_up!" in fake_rotel.received
+    assert "bass_-02!" in fake_rotel.received
+    assert "balance_r05!" in fake_rotel.received
+    assert "incorrectly returns a coroutine object" not in caplog.text
+    await hass.config_entries.async_unload(entry.entry_id)

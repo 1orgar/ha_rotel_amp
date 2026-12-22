@@ -38,7 +38,17 @@ ANNOUNCE_RESTORE_DELAY: Final = 0.5
 
 # Inputs where the amp reports the sample rate of an incoming signal (freq?)
 DIGITAL_SOURCES: Final = frozenset(
-    {"coax1", "coax2", "opt1", "opt2", "usb", "bluetooth", "pc_usb"}
+    {
+        "coax1",
+        "coax2",
+        "coax3",
+        "opt1",
+        "opt2",
+        "opt3",
+        "usb",
+        "bluetooth",
+        "pc_usb",
+    }
 )
 NO_SIGNAL_VALUES: Final = frozenset({"", "off", "0", "none", "no_signal", "---"})
 
@@ -70,9 +80,13 @@ SOURCES: Final[dict[str, tuple[str, tuple[str, ...], str]]] = {
     "cd": ("cd!", ("cd", "analog_cd"), "CD"),
     "coax1": ("coax1!", ("coax1",), "Coax 1"),
     "coax2": ("coax2!", ("coax2",), "Coax 2"),
+    "coax3": ("coax3!", ("coax3",), "Coax 3"),
     "opt1": ("opt1!", ("opt1",), "Optical 1"),
     "opt2": ("opt2!", ("opt2",), "Optical 2"),
+    "opt3": ("opt3!", ("opt3",), "Optical 3"),
     "aux": ("aux!", ("aux",), "Aux"),
+    "aux1": ("aux1!", ("aux1",), "Aux 1"),
+    "aux2": ("aux2!", ("aux2",), "Aux 2"),
     "tuner": ("tuner!", ("tuner",), "Tuner"),
     "phono": ("phono!", ("phono",), "Phono"),
     "usb": ("usb!", ("usb",), "USB"),

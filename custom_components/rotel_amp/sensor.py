@@ -27,6 +27,7 @@ class RotelSensorDescription(SensorEntityDescription):
     value_fn: Callable[[RotelClient], Any]
     keys: tuple[str, ...] = ()  # amp messages that refresh the sensor
     available_when_disconnected: bool = False
+    update_on_message: bool = False
 
 
 def _info(key: str, **kwargs: Any) -> RotelSensorDescription:
@@ -74,6 +75,7 @@ SENSORS: tuple[RotelSensorDescription, ...] = (
         value_fn=lambda c: c.last_message,
         entity_registry_enabled_default=False,
         available_when_disconnected=True,
+        update_on_message=True,
     ),
     RotelSensorDescription(
         key="reconnects",
@@ -86,6 +88,7 @@ SENSORS: tuple[RotelSensorDescription, ...] = (
         key="last_error",
         translation_key="last_error",
         icon="mdi:alert-circle-outline",
+        keys=("error",),
         value_fn=lambda c: c.last_error,
         available_when_disconnected=True,
     ),
@@ -128,8 +131,11 @@ class RotelSensor(SensorEntity):
 
     @callback
     def _on_message(self, key: str, _value: str) -> None:
-        if key in self.entity_description.keys or (
-            key == "ipaddress" and "ip" in self.entity_description.keys
+        desc = self.entity_description
+        if (
+            key in desc.keys
+            or (key == "ipaddress" and "ip" in desc.keys)
+            or (desc.update_on_message and key not in ("ping", "error"))
         ):
             self.async_write_ha_state()
 

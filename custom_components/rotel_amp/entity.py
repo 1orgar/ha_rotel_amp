@@ -72,6 +72,6 @@ def device_info(entry: RotelConfigEntry, client: RotelClient) -> DeviceInfo:
         info["model"] = model
     if version := client.device_info.get("version"):
         info["sw_version"] = version
-    if mac := client.device_info.get("mac"):
+    if (mac := client.device_info.get("mac")) and mac.strip():
         info["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(mac))}
     return info

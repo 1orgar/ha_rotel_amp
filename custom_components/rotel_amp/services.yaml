@@ -3,6 +3,7 @@ set_bass:
   description: Set bass level (-10 to +10)
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     level:
@@ -20,6 +21,7 @@ set_treble:
   description: Set treble level (-10 to +10)
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     level:
@@ -37,6 +39,7 @@ set_balance:
   description: Set balance (-15 to +15, negative = left, positive = right)
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     level:
@@ -54,6 +57,7 @@ set_bypass:
   description: Enable or disable tone bypass
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     bypass:
@@ -68,6 +72,7 @@ set_speaker_a:
   description: Enable or disable Speaker A output
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     enabled:
@@ -82,6 +87,7 @@ set_speaker_b:
   description: Enable or disable Speaker B output
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     enabled:
@@ -96,6 +102,7 @@ set_dimmer:
   description: Set display dimmer level (0-6)
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     level:
@@ -113,6 +120,7 @@ set_pcusb_class:
   description: Set PC-USB Audio Class (1.0 or 2.0)
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
   fields:
     usb_class:
@@ -130,6 +138,7 @@ toggle_speaker_a:
   description: Toggle Speaker A output
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 toggle_speaker_b:
@@ -137,6 +146,7 @@ toggle_speaker_b:
   description: Toggle Speaker B output
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 toggle_dimmer:
@@ -144,6 +154,7 @@ toggle_dimmer:
   description: Toggle display dimmer
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 bass_up:
@@ -151,6 +162,7 @@ bass_up:
   description: Increase bass level
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 bass_down:
@@ -158,6 +170,7 @@ bass_down:
   description: Decrease bass level
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 treble_up:
@@ -165,6 +178,7 @@ treble_up:
   description: Increase treble level
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 treble_down:
@@ -172,6 +186,7 @@ treble_down:
   description: Decrease treble level
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 balance_left:
@@ -179,6 +194,7 @@ balance_left:
   description: Adjust balance to the left
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 balance_right:
@@ -186,6 +202,7 @@ balance_right:
   description: Adjust balance to the right
   target:
     entity:
+      integration: rotel_amp
       domain: media_player
 
 get_current_status:
@@ -193,4 +210,5 @@ get_current_status:
   description: Request all current status values from Rotel
   target:
     entity:
+      integration: rotel_amp
       domain: media_player

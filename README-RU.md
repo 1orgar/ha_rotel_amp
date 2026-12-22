@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/1orgar/ha_rotel_amp)](https://github.com/1orgar/ha_rotel_amp/releases)
 [![License](https://img.shields.io/github/license/1orgar/ha_rotel_amp)](https://github.com/1orgar/ha_rotel_amp/blob/main/LICENSE)
 
-Локальное управление усилителями Rotel (RA-1572, RA-1572MKII и другими моделями с тем же TCP-протоколом) по сети, через порт 9590.
+Локальное управление усилителями Rotel и Michi (RA-1572, RA-1572MKII, A14, Michi X5 и другими моделями с тем же TCP-протоколом) по сети, через порт 9590 (Michi: 9596).
 Основано на [k4Mr3/Rotel-RA-1572](https://github.com/k4Mr3/Rotel-RA-1572) и переписано под современный Home Assistant.
 
 ## Возможности
@@ -49,7 +49,7 @@
 
 *Настройки → Устройства и службы → Добавить интеграцию → Rotel Amplifier (TCP)*:
 
-1. **Адрес:** хост, порт (по умолчанию `9590`), название.
+1. **Адрес:** хост, порт (по умолчанию `9590`, для Michi X3/X5/P5 — `9596`), название.
 2. **Входы и общие настройки:** используемые входы. Ниже — группы:
    - *Громкость* — максимальная громкость;
    - *Автовыключение* — минуты (`0` — выключено);

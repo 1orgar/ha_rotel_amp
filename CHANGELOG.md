@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.4.0
+- Michi X5 support (and other models with extra inputs):
+  - Added `Aux 1`, `Aux 2`, `Coax 3`, and `Optical 3` inputs (keeping `Aux` for existing models); `Coax 3` and `Optical 3` are included in digital signal detection (`freq?`).
+  - Documented TCP port `9596` for Michi amplifiers (X3/X5/P5) in the setup/reconfigure UI and README.
+- Home Assistant 2026.10–2027.9 compatibility fixes:
+  - Fixed `RuntimeError` when checking missing linked players after Home Assistant startup (listener on `EVENT_HOMEASSISTANT_STARTED` now runs as a `@callback` on the event loop, with clean unload).
+  - Migrated device lookup to `device_registry.async_get_device_by_identifier` (with fallback for older HA versions) and `new_connections` instead of deprecated `merge_connections`.
+  - Fixed reconfigure flow to use the entry update listener instead of `async_update_reload_and_abort` (deprecated in HA 2026.12).
+- Bug fixes:
+  - Custom simple entity services (`toggle_speaker_a/b`, `toggle_dimmer`, `bass_up/down`, `treble_up/down`, `balance_left/right`) now use async handlers instead of lambdas returning coroutines; `services.yaml` targets only `rotel_amp` entities.
+  - Options flow no longer mutates `config_entry.options` in place before Save, checks default names for duplicates, and preserves `ref_volume` / `keep_on` when revealing player options.
+  - Diagnostic sensors `last_message`, `last_error`, and `latency` (on timeout) now update reliably.
+  - Announcements restore volume accurately after `source_ref_volume` scaling and never raise volume before switching back to the previous input; grace period on `unavailable` now also covers `buffering`.
+
 ## 4.3.0
 - Auto power off is robust against unreliable players and connections:
   - The countdown is based on the moment playback stopped and is no longer restarted when the linked player flaps between `paused` / `idle` / `unavailable`, or when the connection to the amplifier drops. If the deadline passes while disconnected, the amplifier is turned off right after reconnecting.

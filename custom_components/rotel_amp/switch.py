@@ -44,7 +44,7 @@ class RotelSpeakerSwitch(RotelControlEntity, SwitchEntity):
         value = self._value()
         if value is None:
             return None
-        return self._side in value.replace("off", "")
+        return self._side in value.lower().replace("off", "")
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable output."""
@@ -68,7 +68,7 @@ class RotelBypassSwitch(RotelControlEntity, SwitchEntity):
     def is_on(self) -> bool | None:
         """Bypass on."""
         value = self._value()
-        return None if value is None else value == "on"
+        return None if value is None else value.lower() == "on"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable bypass."""

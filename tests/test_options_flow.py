@@ -111,3 +111,66 @@ async def test_options_announce(hass: HomeAssistant, fake_rotel) -> None:
     assert entry.options["announce_source"] == "coax2"
     assert entry.options["announce_volume"] == 25
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_options_cancel_does_not_mutate_entry(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """Editing an input without clicking Save must not mutate entry.options."""
+    entry, result = await _open(hass, fake_rotel.port)
+    flow = result["flow_id"]
+    orig_names = dict(entry.options["source_names"])
+
+    result = await _menu(hass, flow, "inputs")
+    result = await hass.config_entries.options.async_configure(flow, {"sources": "coax2"})
+    result = await hass.config_entries.options.async_configure(
+        flow, one_input("Unsaved Name")
+    )
+    assert result["type"] is FlowResultType.MENU
+    # Abandon without saving
+    assert entry.options["source_names"] == orig_names
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_options_duplicate_default_name_rejected(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """Cannot rename an input to another enabled input's default name."""
+    entry, result = await _open(hass, fake_rotel.port)
+    # Remove custom name for opt1 so it falls back to default "Optical 1"
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "source_names": {"coax2": "Стример"}}
+    )
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = result["flow_id"]
+    result = await _menu(hass, flow, "inputs")
+    result = await hass.config_entries.options.async_configure(flow, {"sources": "coax2"})
+    result = await hass.config_entries.options.async_configure(
+        flow, one_input("Optical 1")
+    )
+    assert result["errors"] == {"name": "duplicate_name"}
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_options_preserves_power_volume_when_selecting_player(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """ref_volume and keep_on entered on first submit survive player-options reveal."""
+    entry, result = await _open(hass, fake_rotel.port)
+    flow = result["flow_id"]
+    result = await _menu(hass, flow, "inputs")
+    result = await hass.config_entries.options.async_configure(flow, {"sources": "coax2"})
+    result = await hass.config_entries.options.async_configure(
+        flow,
+        one_input(
+            "Стример", STREAMER, ref_volume=35, keep_on=True, with_player_section=False
+        ),
+    )
+    assert result["step_id"] == "input"
+    assert "player_options" in field_names(result)
+    power_schema = result["data_schema"].schema["power_volume"].schema.schema
+    defaults = {str(k): k.default() for k in power_schema}
+    assert defaults["ref_volume"] == 35
+    assert defaults["keep_on"] is True
+    await hass.config_entries.async_unload(entry.entry_id)

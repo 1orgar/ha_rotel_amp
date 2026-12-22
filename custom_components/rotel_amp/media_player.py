@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Coroutine
 import contextlib
 from datetime import datetime, timedelta
 import logging
@@ -71,6 +72,7 @@ from homeassistant.core import (
     Event,
     EventStateChangedData,
     HomeAssistant,
+    ServiceCall,
     State,
     callback,
 )
@@ -117,6 +119,7 @@ from .const import (
     SOURCES,
 )
 from .entity import device_info
+from .number import balance_command, parse_signed, tone_command
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -189,14 +192,19 @@ PROXY_ATTRS = {
 }
 
 
-def _parse_signed(value: str) -> int:
-    """Parse '+05' / '-05' / '000' / 'L05' / 'R05'."""
-    value = value.strip()
-    if value[:1] in ("L", "l", "-"):
-        return -int(value[1:])
-    if value[:1] in ("R", "r", "+"):
-        return int(value[1:])
-    return int(value)
+def _level_schema(lo: int, hi: int) -> dict[Any, Any]:
+    return {
+        vol.Required("level"): vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
+    }
+
+
+def _make_simple_handler(
+    cmd: str,
+) -> Callable[[RotelMediaPlayer, ServiceCall], Coroutine[Any, Any, None]]:
+    async def _handler(ent: RotelMediaPlayer, _call: ServiceCall) -> None:
+        await ent.async_send(cmd)
+
+    return _handler
 
 
 async def async_setup_entry(
@@ -208,13 +216,18 @@ async def async_setup_entry(
     async_add_entities([RotelMediaPlayer(entry, entry.runtime_data)])
 
     platform = entity_platform.async_get_current_platform()
-    level = lambda lo, hi: {  # noqa: E731
-        vol.Required("level"): vol.All(vol.Coerce(int), vol.Range(min=lo, max=hi))
-    }
-    platform.async_register_entity_service("set_bass", level(-10, 10), "set_bass")
-    platform.async_register_entity_service("set_treble", level(-10, 10), "set_treble")
-    platform.async_register_entity_service("set_balance", level(-15, 15), "set_balance")
-    platform.async_register_entity_service("set_dimmer", level(0, 6), "set_dimmer")
+    platform.async_register_entity_service(
+        "set_bass", _level_schema(-10, 10), "set_bass"
+    )
+    platform.async_register_entity_service(
+        "set_treble", _level_schema(-10, 10), "set_treble"
+    )
+    platform.async_register_entity_service(
+        "set_balance", _level_schema(-15, 15), "set_balance"
+    )
+    platform.async_register_entity_service(
+        "set_dimmer", _level_schema(0, 6), "set_dimmer"
+    )
     platform.async_register_entity_service(
         "set_bypass", {vol.Required("bypass"): cv.boolean}, "set_bypass"
     )
@@ -242,7 +255,7 @@ async def async_setup_entry(
     }
     for service, command in simple.items():
         platform.async_register_entity_service(
-            service, {}, lambda ent, call, cmd=command: ent.async_send(cmd)
+            service, {}, _make_simple_handler(command)
         )
     platform.async_register_entity_service(
         "get_current_status", {}, "async_refresh_state"
@@ -261,7 +274,7 @@ class RotelMediaPlayer(MediaPlayerEntity):
     def __init__(self, entry: RotelConfigEntry, client: RotelClient) -> None:
         self._client = client
         options = entry.options
-        self._max_volume = int(options.get(CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME))
+        self._max_volume = max(1, int(options.get(CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME)))
         self._sources: list[str] = [
             k for k in options.get(CONF_SOURCES, list(SOURCES)) if k in SOURCES
         ]
@@ -356,6 +369,7 @@ class RotelMediaPlayer(MediaPlayerEntity):
         self.async_on_remove(self._cancel_auto_off)
         self.async_on_remove(self._cancel_grace)
         self.async_on_remove(self._cancel_follow)
+        self.async_on_remove(self._cancel_exclusive)
         self.async_on_remove(self._cancel_signal_check)
         if self._fixvol_players:
             self._enforce_all_fixed_volume()
@@ -656,6 +670,12 @@ class RotelMediaPlayer(MediaPlayerEntity):
             self._async_stop_others(self._linked_entity_id)
         )
 
+    @callback
+    def _cancel_exclusive(self) -> None:
+        if self._exclusive_task and not self._exclusive_task.done():
+            self._exclusive_task.cancel()
+        self._exclusive_task = None
+
     # ---- incoming signal on digital inputs ----------------------------------
     @property
     def _has_signal(self) -> bool | None:
@@ -716,7 +736,8 @@ class RotelMediaPlayer(MediaPlayerEntity):
             seen = self._last_playing_at.get(entity_id)
             if (
                 seen is not None
-                and self._last_real_state.get(entity_id) == MediaPlayerState.PLAYING
+                and self._last_real_state.get(entity_id)
+                in (MediaPlayerState.PLAYING, MediaPlayerState.BUFFERING)
             ):
                 grace_end = seen + PLAYER_UNAVAILABLE_GRACE
                 if time.monotonic() < grace_end:
@@ -852,7 +873,11 @@ class RotelMediaPlayer(MediaPlayerEntity):
             if 0 <= vol_int <= 96:
                 self._rotel_volume = vol_int
                 self._extra["amp_volume"] = vol_int
-                if vol_int > self._max_volume and not self._announcing:
+                if (
+                    vol_int > self._max_volume
+                    and not self._announcing
+                    and self.hass is not None
+                ):
                     # set on the front panel / remote above the limit
                     _LOGGER.info("Volume %s above limit, lowering to %s",
                                  vol_int, self._max_volume)
@@ -860,14 +885,15 @@ class RotelMediaPlayer(MediaPlayerEntity):
                         self._async_send_quiet(f"vol_{self._max_volume:02d}!")
                     )
         elif key == "mute":
-            self._attr_is_volume_muted = value == "on"
+            self._attr_is_volume_muted = value.lower() == "on"
         elif key in ("bass", "treble", "balance"):
-            self._extra[key] = _parse_signed(value)
+            self._extra[key] = parse_signed(value)
         elif key == "bypass":
-            self._extra["bypass"] = value == "on"
+            self._extra["bypass"] = value.lower() == "on"
         elif key == "speaker":
-            self._extra["speaker_a"] = "a" in value
-            self._extra["speaker_b"] = "b" in value
+            cleaned = value.lower().replace("off", "")
+            self._extra["speaker_a"] = "a" in cleaned
+            self._extra["speaker_b"] = "b" in cleaned
         elif key == "dimmer":
             self._extra["dimmer"] = int(value) if value.isdigit() else 0
         elif key in ("pcusb_class", "pcusb"):
@@ -1011,11 +1037,13 @@ class RotelMediaPlayer(MediaPlayerEntity):
         if self._announcing:
             raise HomeAssistantError("Another announcement is in progress")
         key = self._announce_key
+        assert key is not None
         player = self._players[key]
         was_on = self._attr_state == MediaPlayerState.ON
         prev_key = self._current_key if was_on else None
         prev_volume = self._rotel_volume
         self._announcing = True
+        self._cancel_follow()
         self._cancel_auto_off()
         try:
             if not (was_on and prev_key == key):
@@ -1076,10 +1104,32 @@ class RotelMediaPlayer(MediaPlayerEntity):
             if not was_on:
                 await self._client.send("power_off!")
                 return
-            if self._announce_volume and prev_volume is not None:
+            announce_vol = (
+                self._to_amp(self._announce_volume / 100)
+                if self._announce_volume
+                else None
+            )
+            current_vol = (
+                self._rotel_volume
+                if self._rotel_volume is not None
+                else announce_vol
+            )
+            if (
+                announce_vol is not None
+                and current_vol == prev_volume
+                and announce_vol != prev_volume
+            ):
+                current_vol = announce_vol
+            need_vol = prev_volume is not None and (
+                announce_vol is not None or current_vol != prev_volume
+            )
+            if need_vol and prev_volume is not None and prev_volume < (current_vol or 0):
                 await self._client.send(f"vol_{prev_volume:02d}!")
+                need_vol = False
             if prev_key is not None and prev_key != self._current_key:
                 await self._async_switch_source(prev_key)
+            if need_vol and prev_volume is not None:
+                await self._client.send(f"vol_{prev_volume:02d}!")
         except (ConnectionError, TimeoutError) as err:
             _LOGGER.warning("Cannot restore Rotel after announcement: %s", err)
 
@@ -1211,19 +1261,15 @@ class RotelMediaPlayer(MediaPlayerEntity):
     # ---- custom services -------------------------------------------------
     async def set_bass(self, level: int) -> None:
         """Bass -10..10."""
-        await self.async_send(f"bass_{level:+03d}!" if level else "bass_000!")
+        await self.async_send(tone_command("bass", level))
 
     async def set_treble(self, level: int) -> None:
         """Treble -10..10."""
-        await self.async_send(f"treble_{level:+03d}!" if level else "treble_000!")
+        await self.async_send(tone_command("treble", level))
 
     async def set_balance(self, level: int) -> None:
         """Balance -15..15."""
-        if level == 0:
-            await self.async_send("balance_000!")
-        else:
-            side = "r" if level > 0 else "l"
-            await self.async_send(f"balance_{side}{abs(level):02d}!")
+        await self.async_send(balance_command(level))
 
     async def set_dimmer(self, level: int) -> None:
         """Dimmer 0..6."""

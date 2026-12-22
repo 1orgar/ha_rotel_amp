@@ -5,7 +5,7 @@ ADDRESS = {
     "data_description": {
         "host": "IP address or host name of the amplifier. Give it a fixed "
         "address (DHCP reservation) in your router.",
-        "port": "TCP control port. Rotel uses 9590; change only if you know why.",
+        "port": "TCP control port. Rotel uses 9590; Michi (X3/X5/P5) uses 9596.",
         "name": "Device name in Home Assistant, e.g. Living room amplifier.",
     },
 }

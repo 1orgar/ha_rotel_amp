@@ -8,6 +8,7 @@ Per-input step: name + linked player first; the player-related options
 """
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any
 
@@ -215,10 +216,11 @@ def _apply_input(
 ) -> dict[str, str]:
     """Validate and store one input; return errors."""
     name = (user_input.get(F_NAME) or "").strip() or SOURCES[key][2]
+    names = dict(opts.get(CONF_SOURCE_NAMES, {}))
     others = {
-        v.casefold()
-        for k, v in opts.get(CONF_SOURCE_NAMES, {}).items()
-        if k != key and k in opts.get(CONF_SOURCES, [])
+        (names.get(k) or SOURCES[k][2]).casefold()
+        for k in opts.get(CONF_SOURCES, [])
+        if k != key and k in SOURCES
     }
     if name.casefold() in others:
         return {F_NAME: "duplicate_name"}
@@ -226,7 +228,8 @@ def _apply_input(
     if player and player in own:
         return {F_PLAYER: "self_player"}
 
-    opts.setdefault(CONF_SOURCE_NAMES, {})[key] = name
+    names[key] = name
+    opts[CONF_SOURCE_NAMES] = names
     players = dict(opts.get(CONF_SOURCE_PLAYERS, {}))
     if player:
         players[key] = player
@@ -268,7 +271,7 @@ def _announce_schema(opts: dict[str, Any]) -> vol.Schema:
             value=k, label=f"{_input_label(k, opts)} → {players[k]}"
         )
         for k in opts.get(CONF_SOURCES, [])
-        if k in players
+        if k in SOURCES and k in players
     ]
     return vol.Schema(
         {
@@ -355,7 +358,21 @@ class _InputStepMixin:
             self._pending_player = player
             name = (user_input.get(F_NAME) or "").strip()
             if name:
-                self._opts.setdefault(CONF_SOURCE_NAMES, {})[self._key] = name
+                self._opts[CONF_SOURCE_NAMES] = {
+                    **self._opts.get(CONF_SOURCE_NAMES, {}),
+                    self._key: name,
+                }
+            power = user_input.get(SEC_POWER, {})
+            if power:
+                refvol = dict(self._opts.get(CONF_SOURCE_REF_VOLUME, {}))
+                if int(power.get(F_REFVOL) or 0) > 0:
+                    refvol[self._key] = int(power[F_REFVOL])
+                else:
+                    refvol.pop(self._key, None)
+                self._opts[CONF_SOURCE_REF_VOLUME] = refvol
+                _set_flag(
+                    self._opts, CONF_SOURCE_KEEP_ON, self._key, bool(power.get(F_KEEPON))
+                )
             return self._show_input()
         errors = _apply_input(
             self._opts, self._key, user_input, _own_entities(self.hass, self._entry_id)
@@ -411,10 +428,12 @@ def _input_menu_label(key: str, opts: dict[str, Any]) -> str:
 
 
 def _pick_input_schema(opts: dict[str, Any]) -> vol.Schema:
-    sources = opts.get(CONF_SOURCES, [])
+    sources = [k for k in opts.get(CONF_SOURCES, []) if k in SOURCES]
     return vol.Schema(
         {
-            vol.Required(CONF_SOURCES, default=sources[0]): selector.SelectSelector(
+            vol.Required(
+                CONF_SOURCES, default=sources[0] if sources else vol.UNDEFINED
+            ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
                         selector.SelectOptionDict(
@@ -431,7 +450,11 @@ def _pick_input_schema(opts: dict[str, Any]) -> vol.Schema:
 
 def _summary(opts: dict[str, Any]) -> str:
     """Markdown list of the configured inputs for the menu description."""
-    return "\n".join(f"- {_input_menu_label(k, opts)}" for k in opts.get(CONF_SOURCES, []))
+    return "\n".join(
+        f"- {_input_menu_label(k, opts)}"
+        for k in opts.get(CONF_SOURCES, [])
+        if k in SOURCES
+    )
 
 
 
@@ -463,7 +486,7 @@ class RotelConfigFlow(_InputStepMixin, ConfigFlow, domain=DOMAIN):
                 self._data = {
                     CONF_HOST: host,
                     CONF_PORT: port,
-                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_NAME: user_input[CONF_NAME].strip() or DEFAULT_NAME,
                 }
                 return await self.async_step_sources()
         return self.async_show_form(
@@ -576,9 +599,14 @@ class RotelConfigFlow(_InputStepMixin, ConfigFlow, domain=DOMAIN):
                         and other.data.get(CONF_PORT) == port
                     ):
                         return self.async_abort(reason="already_configured")
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={CONF_HOST: host, CONF_PORT: port}
-                )
+                if (
+                    self.hass.config_entries.async_update_entry(
+                        entry, data={**entry.data, CONF_HOST: host, CONF_PORT: port}
+                    )
+                    and not entry.update_listeners
+                ):
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
@@ -612,7 +640,10 @@ class RotelOptionsFlow(_InputStepMixin, OptionsFlow):
     ) -> ConfigFlowResult:
         """Main menu."""
         if not self._opts:
-            self._opts = {**_defaults(), **dict(self.config_entry.options)}
+            self._opts = {
+                **_defaults(),
+                **copy.deepcopy(dict(self.config_entry.options)),
+            }
         menu = ["general", "inputs"]
         if self._opts.get(CONF_SOURCE_PLAYERS):
             menu.append("announce")

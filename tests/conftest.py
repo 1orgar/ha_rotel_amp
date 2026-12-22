@@ -5,7 +5,11 @@ import asyncio
 
 import pytest
 
+from custom_components.rotel_amp.const import SOURCES
+
 pytest_plugins = "pytest_homeassistant_custom_component"
+
+_SOURCE_CMDS = {cmd: reported[0] for cmd, reported, _ in SOURCES.values()}
 
 
 @pytest.fixture(autouse=True)
@@ -119,14 +123,15 @@ class FakeRotel:
         if name.startswith("vol_") and name[4:].isdigit():
             self.state["volume"] = str(int(name[4:]))
             return f"volume={self.state['volume']}$"
-        if name in ("coax1", "coax2", "opt1", "cd"):
+        if cmd in _SOURCE_CMDS:
             if self.ignore_source_commands > 0:
                 self.ignore_source_commands -= 1
                 return None
-            self.state["source"] = name
+            src = _SOURCE_CMDS[cmd]
+            self.state["source"] = src
             # signal disappears on input change until the test sets it again
-            self.state["freq"] = self.signals.get(name, "off")
-            return f"source={name}$"
+            self.state["freq"] = self.signals.get(src, "off")
+            return f"source={src}$"
         for tone in ("bass", "treble"):
             if name.startswith(f"{tone}_"):
                 self.state[tone] = name.split("_", 1)[1]

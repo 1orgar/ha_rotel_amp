@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/1orgar/ha_rotel_amp)](https://github.com/1orgar/ha_rotel_amp/releases)
 [![License](https://img.shields.io/github/license/1orgar/ha_rotel_amp)](https://github.com/1orgar/ha_rotel_amp/blob/main/LICENSE)
 
-Local network control of Rotel amplifiers (RA-1572, RA-1572MKII and other models using the same TCP protocol) on port 9590.
+Local network control of Rotel and Michi amplifiers (RA-1572, RA-1572MKII, A14, Michi X5 and other models using the same TCP protocol) on port 9590 (Michi: 9596).
 Based on [k4Mr3/Rotel-RA-1572](https://github.com/k4Mr3/Rotel-RA-1572), rewritten for modern Home Assistant.
 
 ## Features
@@ -49,7 +49,7 @@ Set **POWER OPTION = Quick** on the amplifier, otherwise it is not reachable ove
 
 *Settings → Devices & services → Add integration → Rotel Amplifier (TCP)*:
 
-1. **Address:** host, port (default `9590`), name.
+1. **Address:** host, port (default `9590`; `9596` for Michi X3/X5/P5), name.
 2. **Inputs and general settings:** the inputs you use. Grouped below them:
    - *Volume* — maximum volume;
    - *Auto power off* — minutes (`0` = off);

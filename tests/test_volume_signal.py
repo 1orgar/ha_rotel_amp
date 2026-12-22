@@ -107,3 +107,36 @@ async def test_volume_matching_capped_by_max(hass: HomeAssistant, fake_rotel) ->
                               source_ref_volume={"coax2": 40, "coax1": 20}))
     await _select(hass, "Плеер")
     await wait_for(lambda: _amp(hass) == 60)
+
+
+async def test_michi_x5_sources_and_digital_signal(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """Issue #6: Michi X5 inputs (aux1, aux2, opt3, coax3) and legacy aux work."""
+    fake_rotel.state.update(model="X5", source="aux1")
+    fake_rotel.signals["opt3"] = "96000"
+    fake_rotel.signals["coax3"] = "48000"
+    entry = _entry(
+        fake_rotel.port,
+        sources=["aux", "aux1", "aux2", "opt3", "coax3"],
+        source_names={},
+    )
+    await _setup(hass, entry)
+    assert hass.states.get(ENTITY).attributes["source"] == "Aux 1"
+
+    for label, cmd in (
+        ("Aux 2", "aux2!"),
+        ("Aux", "aux!"),
+        ("Optical 3", "opt3!"),
+        ("Coax 3", "coax3!"),
+    ):
+        await _select(hass, label)
+        await wait_for(lambda c=cmd: c in fake_rotel.received)
+        await wait_for(
+            lambda expected=label: hass.states.get(ENTITY).attributes["source"]
+            == expected
+        )
+
+    # coax3 and opt3 are digital sources -> freq? queried and signal detected
+    await wait_for(lambda: hass.states.get(ENTITY).attributes.get("signal") is True)
+    await hass.config_entries.async_unload(entry.entry_id)

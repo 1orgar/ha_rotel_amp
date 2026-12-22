@@ -161,10 +161,17 @@ class RotelClient:
             await asyncio.wait_for(asyncio.shield(pong), timeout=PING_TIMEOUT)
         except TimeoutError:
             self.last_ping_ms = None
+            self._notify("ping", "")
             raise
         self.last_ping_ms = round((time.monotonic() - start) * 1000, 1)
         self._notify("ping", str(self.last_ping_ms))
         return self.last_ping_ms
+
+    def _set_error(self, value: str | None) -> None:
+        if self.last_error == value:
+            return
+        self.last_error = value
+        self._notify("error", value or "")
 
     def _notify(self, key: str, value: str) -> None:
         for cb in list(self._update_callbacks):
@@ -176,12 +183,22 @@ class RotelClient:
     def add_update_callback(self, cb: UpdateCallback) -> Callable[[], None]:
         """Register a (key, value) callback."""
         self._update_callbacks.append(cb)
-        return lambda: self._update_callbacks.remove(cb)
+
+        def _unsub() -> None:
+            if cb in self._update_callbacks:
+                self._update_callbacks.remove(cb)
+
+        return _unsub
 
     def add_connection_callback(self, cb: ConnectionCallback) -> Callable[[], None]:
         """Register a connection state callback."""
         self._connection_callbacks.append(cb)
-        return lambda: self._connection_callbacks.remove(cb)
+
+        def _unsub() -> None:
+            if cb in self._connection_callbacks:
+                self._connection_callbacks.remove(cb)
+
+        return _unsub
 
     def start(self, create_task: Callable[..., asyncio.Task]) -> None:
         """Start the background connection loop."""
@@ -199,23 +216,29 @@ class RotelClient:
             self._task = None
         if self._refresh_task:
             self._refresh_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._refresh_task
             self._refresh_task = None
         await self._close()
         self._set_connected(False)
 
     async def send(self, command: str) -> None:
         """Send a raw command. Raises ConnectionError if not connected."""
-        writer = self._writer
-        if writer is None or writer.is_closing() or not self._connected:
+        if self._writer is None or self._writer.is_closing() or not self._connected:
             raise ConnectionError(f"Not connected to Rotel at {self.host}")
         _LOGGER.debug("-> %s", command)
+        writer: asyncio.StreamWriter | None = None
         try:
             async with self._write_lock:
+                writer = self._writer
+                if writer is None or writer.is_closing() or not self._connected:
+                    raise ConnectionError(f"Not connected to Rotel at {self.host}")
                 writer.write(command.encode("ascii"))
                 await asyncio.wait_for(writer.drain(), timeout=WRITE_TIMEOUT)
-        except (OSError, asyncio.TimeoutError) as err:
+        except (OSError, TimeoutError) as err:
             _LOGGER.debug("Write failed (%s), forcing reconnect", err)
-            writer.close()  # makes the read loop exit and reconnect
+            if writer is not None:
+                writer.close()  # makes the read loop exit and reconnect
             raise ConnectionError(f"Failed to send {command}: {err}") from err
 
     async def query_state(self) -> None:
@@ -270,6 +293,11 @@ class RotelClient:
                 _LOGGER.exception("Error in connection callback")
 
     async def _close(self) -> None:
+        if self._refresh_task and not self._refresh_task.done():
+            self._refresh_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._refresh_task
+        self._refresh_task = None
         writer = self._writer
         self._writer = None
         self._reader = None
@@ -293,7 +321,7 @@ class RotelClient:
                 if self.connected_since is not None:
                     self.reconnects += 1
                 self.connected_since = dt_util.utcnow()
-                self.last_error = None
+                self._set_error(None)
                 self._set_connected(True)
                 await self.query(DEVICE_QUERIES)
                 await self.query_state()
@@ -311,12 +339,12 @@ class RotelClient:
                             await poll_task
             except asyncio.CancelledError:
                 raise
-            except (OSError, asyncio.TimeoutError, ConnectionError) as err:
+            except (OSError, TimeoutError, ConnectionError) as err:
                 _LOGGER.debug("Rotel connection error: %s", err)
-                self.last_error = str(err) or type(err).__name__
+                self._set_error(str(err) or type(err).__name__)
             except Exception as err:  # noqa: BLE001
                 _LOGGER.exception("Unexpected error in Rotel connection loop")
-                self.last_error = str(err) or type(err).__name__
+                self._set_error(str(err) or type(err).__name__)
 
             await self._close()
             if self._connected:
@@ -339,7 +367,7 @@ class RotelClient:
                 data = await asyncio.wait_for(
                     reader.read(1024), timeout=HEARTBEAT_INTERVAL
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if time.monotonic() - last_rx > STALE_TIMEOUT:
                     raise ConnectionError("Rotel stopped responding") from None
                 await self.send("power?")  # heartbeat

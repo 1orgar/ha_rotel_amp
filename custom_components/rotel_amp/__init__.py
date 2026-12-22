@@ -1,6 +1,7 @@
 """The Rotel Amplifier integration."""
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -24,6 +25,7 @@ from .const import (
     CONF_SOURCE_PLAYERS,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    SOURCES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,9 +67,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: RotelConfigEntry) -> boo
         if key not in ("model", "version", "mac"):
             return
         device_registry = dr.async_get(hass)
-        device = device_registry.async_get_device(
-            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)}
-        )
+        identifier = (DOMAIN, entry.unique_id or entry.entry_id)
+        if hasattr(device_registry, "async_get_device_by_identifier"):
+            device = device_registry.async_get_device_by_identifier(
+                identifier, entry.entry_id
+            )
+        else:
+            device = device_registry.async_get_device(identifiers={identifier})
         if device is None:
             return
         changes: dict = {}
@@ -75,10 +81,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: RotelConfigEntry) -> boo
             changes["model"] = value
         elif key == "version" and device.sw_version != value:
             changes["sw_version"] = value
-        elif key == "mac":
+        elif key == "mac" and value.strip():
             conn = (dr.CONNECTION_NETWORK_MAC, dr.format_mac(value))
             if conn not in device.connections:
-                changes["merge_connections"] = {conn}
+                changes["new_connections"] = device.connections | {conn}
         if changes:
             device_registry.async_update_device(device.id, **changes)
 
@@ -113,7 +119,8 @@ def _async_check_missing_players(hass: HomeAssistant, entry: RotelConfigEntry) -
             translation_placeholders={
                 "title": entry.title,
                 "players": ", ".join(
-                    f"{names.get(key, key)} → {entity_id}" for key, entity_id in missing
+                    f"{names.get(key) or (SOURCES[key][2] if key in SOURCES else key)} → {entity_id}"
+                    for key, entity_id in missing
                 ),
             },
         )
@@ -151,12 +158,26 @@ def _async_setup_player_tracking(hass: HomeAssistant, entry: RotelConfigEntry) -
     if hass.state is CoreState.running:
         _async_check_missing_players(hass, entry)
     else:
-        entry.async_on_unload(
-            hass.bus.async_listen_once(
-                EVENT_HOMEASSISTANT_STARTED,
-                lambda _e: _async_check_missing_players(hass, entry),
-            )
+        unsub_started: Callable[[], None] | None = None
+
+        @callback
+        def _on_started(_event: Event) -> None:
+            nonlocal unsub_started
+            unsub_started = None
+            _async_check_missing_players(hass, entry)
+
+        unsub_started = hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STARTED, _on_started
         )
+
+        @callback
+        def _cancel_started() -> None:
+            nonlocal unsub_started
+            if unsub_started is not None:
+                unsub_started()
+                unsub_started = None
+
+        entry.async_on_unload(_cancel_started)
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: RotelConfigEntry) -> None:

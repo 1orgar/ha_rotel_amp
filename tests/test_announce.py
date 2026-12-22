@@ -85,3 +85,30 @@ async def test_announce_does_not_trigger_follow(hass: HomeAssistant, fake_rotel)
     await asyncio.sleep(0.5)
     assert hass.states.get(ENTITY).attributes["source"] == "ТВ"
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_announce_restores_volume_after_ref_volume_scaling(
+    hass: HomeAssistant, fake_rotel
+) -> None:
+    """With announce_volume=0, volume scaled by ref_volume must be restored after TTS."""
+    fake_rotel.state.update(power="on", source="coax2", volume="30")
+    hass.states.async_set(ALICE, "idle", {"supported_features": FEATS})
+    hass.states.async_set("media_player.player", "idle", {"supported_features": FEATS})
+    entry = linked_entry(
+        fake_rotel.port,
+        source_follow=[],
+        source_ref_volume={"coax2": 40, "coax1": 20},
+        announce_source="coax1",
+        announce_volume=0,
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await wait_for(lambda: hass.states.get(ENTITY).attributes.get("amp_volume") == 30)
+
+    _speaking_player(hass, 0.2)
+    await _announce(hass)
+    await wait_for(lambda: hass.states.get(ENTITY).attributes["source"] == "Плеер")
+    await wait_for(lambda: hass.states.get(ENTITY).attributes["amp_volume"] == 30)
+    # Raising volume back (15 -> 30) happens AFTER switching back to coax2
+    assert fake_rotel.received.index("coax2!") < fake_rotel.received.index("vol_30!")
+    await hass.config_entries.async_unload(entry.entry_id)

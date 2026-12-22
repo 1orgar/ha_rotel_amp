@@ -4,7 +4,8 @@ from __future__ import annotations
 import asyncio
 
 from homeassistant.components.media_player import MediaPlayerEntityFeature as F
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -156,3 +157,29 @@ async def test_follow_cooldown_prevents_ping_pong(hass: HomeAssistant, fake_rote
     assert events[0].data["source"] == "Алиса"
     assert events[0].data["previous_source"] == "ТВ"
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_startup_missing_player_check_runs_on_event_loop(
+    hass: HomeAssistant, fake_rotel, caplog
+) -> None:
+    """Issue #4: EVENT_HOMEASSISTANT_STARTED listener must run on the event loop."""
+    hass.states.async_set(ALICE, "idle", {})
+    hass.states.async_set(PLAYER, "idle", {})
+    entry = linked_entry(fake_rotel.port)
+    entry.add_to_hass(hass)
+    orig_state = hass.state
+    hass.state = CoreState.starting
+    try:
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        hass.state = CoreState.running
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+    finally:
+        hass.state = orig_state
+    assert "RuntimeError" not in caplog.text
+    assert "thread other than the event loop" not in caplog.text
+    issue_id = f"missing_player_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert "Unable to remove unknown job listener" not in caplog.text
